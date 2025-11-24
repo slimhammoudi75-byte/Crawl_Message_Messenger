@@ -1,0 +1,185 @@
+{
+  "name": "Crawl_Message_Messenger_Template",
+  "nodes": [
+    {
+      "parameters": {
+        "graphApiVersion": "v22.0",
+        "node": "=",
+        "edge": "=messages?fields=from,message&limit=20"
+      },
+      "type": "n8n-nodes-base.facebookGraphApi",
+      "typeVersion": 1,
+      "position": [100, -950],
+      "id": "facebook_api_start",
+      "name": "Facebook Graph API",
+      "credentials": {
+        "facebookGraphApi": {
+          "id": "YOUR_FACEBOOK_GRAPH_API_CREDENTIAL",
+          "name": "Facebook Graph API Credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "actionsUi": {
+          "actionFields": [
+            {
+              "action": "insert",
+              "text": "={{ $json.threadData.join('\\n') }}"
+            }
+          ]
+        },
+        "documentId": "YOUR_GOOGLE_DOC_ID"
+      },
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [540, -1000],
+      "id": "google_docs_write",
+      "name": "Google Docs (Write)",
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "YOUR_GOOGLE_DOCS_CREDENTIAL",
+          "name": "Google Docs Credential"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-120, -950],
+      "id": "trigger_manual",
+      "name": "Manual Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "documentId": "YOUR_GOOGLE_DOC_ID"
+      },
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [980, -800],
+      "id": "google_docs_read",
+      "name": "Google Docs (Read)",
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "YOUR_GOOGLE_DOCS_CREDENTIAL",
+          "name": "Google Docs Credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const docsData = $json.content;\nconst arrData = docsData.split('\\n');\nconst reverseData = arrData.reverse();\nconst mapData = reverseData.map(data => data.replace(/\\s{2,}/g, '\\n'));\nreturn { mapData: mapData };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [1200, -800],
+      "id": "code_reorder",
+      "name": "Code (Reorder)"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": "YOUR_GOOGLE_DOC_ID",
+        "actionsUi": {
+          "actionFields": [
+            {
+              "action": "insert",
+              "text": "={{ $json.mapData.join('\\n') }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [1420, -800],
+      "id": "google_docs_rewrite",
+      "name": "Google Docs (Rewrite)",
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "YOUR_GOOGLE_DOCS_CREDENTIAL",
+          "name": "Google Docs Credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const data = $json.data;\nconst threadData = data.map(item => {\n  let messageFrom = item.from.name;\n  let messageContent = item.message;\n  messageContent = messageContent.replace(/\\n/g, ' ');\n  return `${messageFrom}: ${messageContent}`;\n});\nconst after = $json.paging?.cursors?.after ?? '';\nconst next = $json.paging?.next ?? '';\nreturn { threadData, after, next };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [320, -950],
+      "id": "code_format",
+      "name": "Code (Format Messages)"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $('code_format').item.json.next }}",
+              "operator": "notEmpty"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [760, -1000],
+      "id": "if_has_next",
+      "name": "If (More Messages?)"
+    },
+    {
+      "parameters": {
+        "graphApiVersion": "v22.0",
+        "node": "=",
+        "edge": "=messages?fields=from,message&limit=20&after={{ $('code_format').item.json.after }}"
+      },
+      "type": "n8n-nodes-base.facebookGraphApi",
+      "typeVersion": 1,
+      "position": [980, -1000],
+      "id": "facebook_api_next",
+      "name": "Facebook Graph API (Next Page)",
+      "credentials": {
+        "facebookGraphApi": {
+          "id": "YOUR_FACEBOOK_GRAPH_API_CREDENTIAL",
+          "name": "Facebook Graph API Credential"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [[{ "node": "Facebook Graph API", "type": "main", "index": 0 }]]
+    },
+    "Facebook Graph API": {
+      "main": [[{ "node": "Code (Format Messages)", "type": "main", "index": 0 }]]
+    },
+    "Code (Format Messages)": {
+      "main": [[{ "node": "Google Docs (Write)", "type": "main", "index": 0 }]]
+    },
+    "Google Docs (Write)": {
+      "main": [[{ "node": "If (More Messages?)", "type": "main", "index": 0 }]]
+    },
+    "If (More Messages?)": {
+      "main": [
+        [{ "node": "Facebook Graph API (Next Page)", "type": "main", "index": 0 }],
+        [{ "node": "Google Docs (Read)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Facebook Graph API (Next Page)": {
+      "main": [[{ "node": "Code (Format Messages)", "type": "main", "index": 0 }]]
+    },
+    "Google Docs (Read)": {
+      "main": [[{ "node": "Code (Reorder)", "type": "main", "index": 0 }]]
+    },
+    "Code (Reorder)": {
+      "main": [[{ "node": "Google Docs (Rewrite)", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false
+}
